@@ -15,6 +15,8 @@ Technique IDs were checked against MITRE's official STIX data, Enterprise ATT&CK
 - **Time windows use arrival time.** Wazuh measures "8 failures in 2 minutes" by when it reads
   the lines, not by the timestamp in them. Logs are pulled in batches, so slow guessing that
   lands in one batch can look fast. Pulling every minute keeps the error small.
+  [`tests/test_rule_windows.py`](../tests/test_rule_windows.py) checks in real time that both
+  windows expire.
 - **Command rules read `cowrie.command.input` only.** Text in usernames, passwords or client
   versions cannot trigger them. Files uploaded over SFTP or SCP are not covered.
 - **Simple obfuscation gets past them.** `w'g'et`, base64 and variables are not decoded.
