@@ -48,6 +48,20 @@ def test_pull_resumes_and_survives_rotation(server, tmp_path):
     assert feed.read_bytes() == b'{"n":1}\n{"n":2}\n{"half":1}\n{"n":3}\n'
 
 
+def test_long_logs_arrive_in_several_reads(tmp_path):
+    log = b"".join(b'{"n":%d}\n' % n for n in range(500))
+
+    def remote(command):
+        if command == "list":
+            return json.dumps({"2026-01-01": len(log)}).encode()
+        offset = int(command.split()[2])
+        return log[offset : offset + 1000]
+
+    feed = tmp_path / "feed.json"
+    assert pull.pull(remote, tmp_path, feed) == {"2026-01-01": len(log)}
+    assert feed.read_bytes() == log
+
+
 @pytest.mark.parametrize(
     "command",
     ["", "sh", "list; id", "read ../../etc/passwd 0", "read 2026-01-01 -5", "read 2026-01-01 0 x",

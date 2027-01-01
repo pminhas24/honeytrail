@@ -73,14 +73,15 @@ def pull(remote: Remote, folder: Path, feed: Path) -> dict[str, int]:
             raise ValueError("unexpected answer from the server")
         target = folder / f"cowrie.json.{day}"
         have = target.stat().st_size if target.exists() else 0
-        if size <= have or have >= MAX_FILE:
-            continue
-        data = remote(f"read {day} {have}")
-        # Keep whole lines only; a half-written last line comes next time.
-        data = data[: data.rfind(b"\n") + 1]
-        if data:
+        while have < min(size, MAX_FILE):
+            data = remote(f"read {day} {have}")
+            # Keep whole lines only; a half-written last line comes next time.
+            data = data[: data.rfind(b"\n") + 1]
+            if not data:
+                break
             for path in (feed, target):
                 with open(path, "ab") as out:
                     out.write(data)
-            added[day] = len(data)
+            have += len(data)
+            added[day] = added.get(day, 0) + len(data)
     return added
