@@ -116,10 +116,11 @@ known gaps.
 
 ```
 pip install -r requirements-dev.txt
-pytest -m "not engine and not browser"   # unit tests, seconds
-pytest -m engine                         # rules in the real Wazuh engine, needs Docker
+pytest -m "not engine and not browser and not slow"   # unit tests, seconds
+pytest -m engine       # rules in the real Wazuh engine, needs Docker
+pytest -m slow         # rule time windows in real time, needs Docker, over 10 minutes
 playwright install chromium
-pytest -m browser                        # the page in a real browser
+pytest -m browser      # the page in a real browser
 ```
 
 - **Rules** run through `wazuh-analysisd` from the same pinned image the lab uses. Every rule has
@@ -131,7 +132,8 @@ pytest -m browser                        # the page in a real browser
   Ubuntu server in Docker, moves SSH, locks the firewall, attacks it from a second container, and
   reboots it. It needs a privileged container, so it is run by hand and not in CI.
 
-CI runs linting, unit, rule and page tests, and a secret scan of the whole git history.
+CI runs linting, unit, rule and page tests, and a secret scan of the whole git history. The slow
+window tests run only when you start the CI workflow by hand.
 
 ## Limitations
 

@@ -1,70 +1,11 @@
 """Every detection, run through the real Wazuh 4.14 rule engine in Docker."""
 
-import json
-import re
-import subprocess
-import time
-import uuid
-
 import pytest
 import rule_cases as cases
-from conftest import ROOT
 
 from honeytrail.detections import DETECTIONS
 
 pytestmark = pytest.mark.engine
-
-COMPOSE = (ROOT / "stack" / "docker-compose.yml").read_text("utf-8")
-IMAGE = re.search(r"image: (wazuh/wazuh-manager:\S+)", COMPOSE).group(1)
-PYTHON = "/var/ossec/framework/python/bin/python3"
-
-
-def docker(*args, **kwargs):
-    return subprocess.run(["docker", *args], capture_output=True, text=True, **kwargs)
-
-
-@pytest.fixture(scope="module")
-def engine():
-    """A function that feeds log sequences to one throwaway rule engine."""
-    name = f"honeytrail-rules-{uuid.uuid4().hex[:8]}"
-    mounts = {"wazuh/rules": "rules", "stack/config/wazuh": "conf", "tests/engine": "engine"}
-    volumes = [
-        arg
-        for source, target in mounts.items()
-        for arg in ("-v", f"{ROOT / source}:/honeytrail/{target}:ro")
-    ]
-    started = docker(
-        "run", "-d", "--name", name, "--network", "none", *volumes,
-        "--entrypoint", "bash", IMAGE, "/honeytrail/engine/start-engine.sh",
-    )  # fmt: skip
-    assert started.returncode == 0, started.stderr
-    try:
-        for _ in range(120):
-            if docker("exec", name, "test", "-S", "/var/ossec/queue/sockets/logtest").returncode:
-                time.sleep(0.5)
-            else:
-                break
-        logs = docker("logs", name)
-        problems = [x for x in (logs.stdout + logs.stderr).splitlines() if re.search(
-            r"(ERROR|CRITICAL|WARNING).*(rule|mitre|honeytrail)", x, re.I)]  # fmt: skip
-        assert not problems, problems
-
-        def feed(sequences, seconds=False):
-            result = docker(
-                "exec", "-i", name, PYTHON, "/honeytrail/engine/logtest_driver.py",
-                input=json.dumps(sequences),
-            )  # fmt: skip
-            assert result.returncode == 0, result.stderr + docker("logs", name).stderr[-2000:]
-            if seconds:
-                return [[x["seconds"] for x in lines] for lines in json.loads(result.stdout)]
-            return [
-                [int(line["rule"]["id"]) if line["rule"] else None for line in lines]
-                for lines in json.loads(result.stdout)
-            ]
-
-        yield feed
-    finally:
-        docker("rm", "-f", name)
 
 
 @pytest.fixture(scope="module")

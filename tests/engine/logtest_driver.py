@@ -4,6 +4,9 @@ Runs INSIDE the Wazuh container with Wazuh's own Python. Reads a JSON list of
 cases from stdin (each case is a list of raw log lines) and writes, for each
 case, the list of alerts the engine produced. Every case gets a fresh session,
 so frequency counters never leak between tests.
+
+A line may also be [SECONDS, line]: it is sent that long after its case began.
+With the argument "timed", cases run side by side so their waits overlap.
 """
 
 import json
@@ -11,6 +14,7 @@ import socket
 import struct
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 SOCKET = "/var/ossec/queue/sockets/logtest"
 
@@ -46,7 +50,10 @@ def recv_exact(s, n):
 
 def run_case(lines):
     token, results = None, []
-    for line in lines:
+    began = time.monotonic()
+    for item in lines:
+        due, line = item if isinstance(item, list) else (0, item)
+        time.sleep(max(0, began + due - time.monotonic()))
         params = {
             "event": line,
             "log_format": "json",
@@ -65,6 +72,7 @@ def run_case(lines):
             {
                 "rule": output.get("rule"),
                 "seconds": seconds,
+                "sent": start - began,
                 "alert": data.get("alert", False),
                 "decoder": output.get("decoder", {}).get("name"),
                 "messages": data.get("messages", []),
@@ -74,4 +82,7 @@ def run_case(lines):
     return results
 
 
-json.dump([run_case(case) for case in json.load(sys.stdin)], sys.stdout)
+cases = json.load(sys.stdin)
+workers = len(cases) if sys.argv[1:] == ["timed"] else 1
+with ThreadPoolExecutor(workers) as pool:
+    json.dump(list(pool.map(run_case, cases)), sys.stdout)

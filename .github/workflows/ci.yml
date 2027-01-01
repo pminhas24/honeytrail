@@ -4,12 +4,13 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch: # also runs the slow rule-windows job
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -42,7 +43,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: {python-version: "3.12", cache: pip, cache-dependency-path: "requirements*.txt"}
       - run: pip install -r requirements-dev.txt
-      - run: pytest -q -m "not engine and not browser"
+      - run: pytest -q -m "not engine and not browser and not slow"
 
   wazuh-rules:
     runs-on: ubuntu-24.04
@@ -56,6 +57,22 @@ jobs:
       - name: Pull the pinned Wazuh manager
         run: docker pull -q "$(grep -oE 'wazuh/wazuh-manager:\S+' stack/docker-compose.yml)"
       - run: pytest -q -m engine
+
+  # Waits for the real 2 and 10 minute windows, so it only runs when started by hand:
+  # Actions > CI > Run workflow, or: gh workflow run ci.yml --ref BRANCH
+  rule-windows:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.12", cache: pip, cache-dependency-path: "requirements*.txt"}
+      - run: pip install -r requirements-dev.txt
+      - name: Pull the pinned Wazuh manager
+        run: docker pull -q "$(grep -oE 'wazuh/wazuh-manager:\S+' stack/docker-compose.yml)"
+      - run: pytest -v -m slow
 
   stats-page:
     runs-on: ubuntu-24.04

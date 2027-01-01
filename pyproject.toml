@@ -21,5 +21,6 @@ testpaths = ["tests"]
 pythonpath = ["."]
 markers = [
   "engine: needs Docker; runs cases through the real Wazuh rule engine",
+  "slow: needs Docker; waits over 10 minutes for real rule windows to pass",
   "browser: needs Chromium through Playwright",
 ]
