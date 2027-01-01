@@ -100,13 +100,6 @@ def setup() -> None:
             newline="\n",
         )
 
-    (GENERATED / "wazuh.yml").write_text(
-        "hosts:\n  - honeytrail:\n      url: https://wazuh.manager\n      port: 55000\n"
-        f'      username: wazuh-wui\n      password: "{env["API_PASSWORD"]}"\n      run_as: true\n',
-        encoding="utf-8",
-        newline="\n",
-    )
-
 
 def start() -> None:
     setup()
