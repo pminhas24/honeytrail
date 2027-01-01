@@ -1,0 +1,139 @@
+<!--
+  honeytrail: custom Wazuh 4.14 rules for Cowrie JSON logs.
+
+  Support rules : 100100-100103 (classify events, never detections on their own)
+  Detections    : 100110-100180 (documented in docs/DETECTIONS.md)
+
+  Wazuh raises at most ONE alert per log line and tries higher levels first. A
+  one-liner that downloads a file and then clears history therefore alerts as
+  the download only. Levels are all different so that order is predictable.
+
+  Shell metacharacters are written as PCRE2 hex escapes to keep the XML valid:
+    \x3E is the redirect sign, \x26 is an ampersand, \x60 is a backtick.
+  "Command position" means start of line or straight after ; | ( { ` or an
+  ampersand, optionally behind sudo/nohup/busybox and a path. It stops words
+  such as "echo uname" from matching.
+-->
+<group name="honeytrail,cowrie,">
+
+  <rule id="100100" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="eventid">^cowrie\.</field>
+    <description>Cowrie honeypot event.</description>
+  </rule>
+
+  <!-- Level 2 is below log_alert_level, so single failures are counted by the
+       frequency rules without each one being stored as an alert. -->
+  <rule id="100101" level="2">
+    <if_sid>100100</if_sid>
+    <field name="eventid" type="pcre2">^cowrie\.login\.failed$</field>
+    <description>Cowrie: failed login from $(src_ip).</description>
+  </rule>
+
+  <rule id="100102" level="3">
+    <if_sid>100100</if_sid>
+    <field name="eventid" type="pcre2">^cowrie\.login\.success$</field>
+    <description>Cowrie: successful login from $(src_ip).</description>
+  </rule>
+
+  <rule id="100103" level="0">
+    <if_sid>100100</if_sid>
+    <field name="eventid" type="pcre2">^cowrie\.command\.input$</field>
+    <description>Cowrie: command entered.</description>
+  </rule>
+
+  <!-- 1. SSH brute force (Telnet guessing counts too: same technique) -->
+  <rule id="100110" level="10" frequency="8" timeframe="120">
+    <if_matched_sid>100101</if_matched_sid>
+    <same_field>src_ip</same_field>
+    <description>Honeypot: brute force, 8 or more failed logins in 2 minutes from $(src_ip).</description>
+    <mitre>
+      <id>T1110.001</id>
+    </mitre>
+    <group>honeytrail_detection,</group>
+  </rule>
+
+  <!-- 2. Successful login after repeated failures.
+       frequency counts the success itself, so 4 means "3 failures, then in".
+       It matches on the failure rule's ID: if_matched_group only counted the
+       brute-force alerts and stayed silent until the 16th failure. -->
+  <rule id="100120" level="14" frequency="4" timeframe="600">
+    <if_sid>100102</if_sid>
+    <if_matched_sid>100101</if_matched_sid>
+    <same_field>src_ip</same_field>
+    <description>Honeypot: successful login after repeated failures from $(src_ip).</description>
+    <mitre>
+      <id>T1110.001</id>
+      <id>T1078</id>
+    </mitre>
+    <group>honeytrail_detection,</group>
+  </rule>
+
+  <!-- 3. System discovery -->
+  <rule id="100130" level="6">
+    <if_sid>100103</if_sid>
+    <field name="input" type="pcre2">(?:^|[;|({\x26\x60])\s*(?:(?:sudo|nohup|busybox|/bin/busybox)\s+)*(?:/[\w./-]*/)?(?:(?:uname|lscpu|nproc|hostnamectl|lsb_release|dmidecode|free|uptime)(?![\w.-])|(?:cat|head|tail|more|less|grep)\s[^;|\x26]*(?:/proc/(?:cpuinfo|meminfo|version|uptime)|/etc/(?:os-release|issue|lsb-release))\b)</field>
+    <description>Honeypot: system discovery command from $(src_ip).</description>
+    <mitre>
+      <id>T1082</id>
+    </mitre>
+    <group>honeytrail_detection,</group>
+  </rule>
+
+  <!-- 4. File download. Needs a remote target, so "wget - -help" stays quiet. -->
+  <rule id="100140" level="10">
+    <if_sid>100103</if_sid>
+    <field name="input" type="pcre2">(?i)(?:^|[;|({\x26\x60])\s*(?:(?:sudo|nohup|busybox|/bin/busybox)\s+)*(?:/[\w./-]*/)?(?:wget|curl|tftp)\s[^;|]*?(?:(?:https?|ftp|tftp)://|(?:\d{1,3}\.){3}\d{1,3}|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/)</field>
+    <description>Honeypot: file download attempt from $(src_ip).</description>
+    <mitre>
+      <id>T1105</id>
+    </mitre>
+    <group>honeytrail_detection,</group>
+  </rule>
+
+  <!-- 5. SSH authorized_keys persistence. Writes only; reading it is quiet. -->
+  <rule id="100150" level="12">
+    <if_sid>100103</if_sid>
+    <field name="input" type="pcre2">(?:\x3E|\btee\s(?:-a\s+)?|\bof=)\s*["']?[^\s;|\x26\x3E"']*authorized_keys|\b(?:cp|mv|ln|install)\s[^;|\x26]*authorized_keys2?["']?\s*(?:$|[;|\x26])|\bsed\s+-i[^;|\x26]*authorized_keys</field>
+    <description>Honeypot: SSH authorized_keys modified from $(src_ip).</description>
+    <mitre>
+      <id>T1098.004</id>
+    </mitre>
+    <group>honeytrail_detection,</group>
+  </rule>
+
+  <!-- 6. Cron persistence. "crontab -l" and "crontab -r" are quiet. -->
+  <rule id="100160" level="11">
+    <if_sid>100103</if_sid>
+    <field name="input" type="pcre2">(?:^|[;|({\x26\x60])\s*(?:(?:sudo|nohup|busybox|/bin/busybox)\s+)*(?:/[\w./-]*/)?crontab\s+(?:-u\s+\S+\s+)?(?:-(?:\s|$|[;|)\x26])|-e\b|[^-\s;|\x26\x3E])|(?:\x3E|\btee\s(?:-a\s+)?)\s*["']?/(?:etc/cron|var/spool/cron)|\b(?:cp|mv|ln|install)\s[^;|\x26]*\s["']?/(?:etc/cron|var/spool/cron)[^\s;|\x26]*\s*(?:$|[;|\x26])</field>
+    <description>Honeypot: cron persistence from $(src_ip).</description>
+    <mitre>
+      <id>T1053.003</id>
+    </mitre>
+    <group>honeytrail_detection,</group>
+  </rule>
+
+  <!-- 7. Cryptominer indicators -->
+  <rule id="100170" level="13">
+    <if_sid>100103</if_sid>
+    <field name="input" type="pcre2">(?i)\b(?:xmrig|xmr-stak|minerd|cpuminer|ccminer|cgminer|kdevtmpfsi|kinsing|cryptonight|randomx|minexmr|supportxmr|moneroocean|c3pool)\b|stratum\+(?:tcp|ssl)://|--donate-level\b</field>
+    <description>Honeypot: cryptominer indicator from $(src_ip).</description>
+    <mitre>
+      <id>T1496</id>
+    </mitre>
+    <group>honeytrail_detection,</group>
+  </rule>
+
+  <!-- 8. Log or history clearing. Appending to a log and reading one are quiet. -->
+  <rule id="100180" level="9">
+    <if_sid>100103</if_sid>
+    <field name="input" type="pcre2">(?:^|[;|({\x26\x60])\s*history\s+-\w*c|\b(?:rm|shred|truncate|unlink)\s[^;|\x26]*(?:\.(?:bash|zsh|ash)_history|/var/log\b)|(?:^|[^\x3E])\x3E\s*["']?(?:[^\s;|\x26\x3E]*\.(?:bash|zsh|ash)_history|/var/log/)|\bln\s[^;|\x26]*/dev/null\s+[^\s;|\x26]*_history|\bjournalctl\s[^;|\x26]*--vacuum</field>
+    <description>Honeypot: log or shell history clearing from $(src_ip).</description>
+    <mitre>
+      <id>T1070.003</id>
+      <id>T1685.006</id>
+    </mitre>
+    <group>honeytrail_detection,</group>
+  </rule>
+
+</group>
