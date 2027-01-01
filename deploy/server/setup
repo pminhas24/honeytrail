@@ -249,10 +249,11 @@ lock() {
   # SSH_CONNECTION is "client_ip client_port server_ip server_port".
   local client port
   read -r client _ _ port <<<"${SSH_CONNECTION:-}" || true
-  [ "${port:-}" = "$ADMIN_PORT" ] && [ "${SUDO_USER:-}" = "$ADMIN_USER" ] ||
+  if [ "${port:-}" != "$ADMIN_PORT" ] || [ "${SUDO_USER:-}" != "$ADMIN_USER" ]; then
     die "run this as $ADMIN_USER from an SSH session on port $ADMIN_PORT. That proves the new
 login works before the old one is closed. Use exactly:
   sudo SSH_CONNECTION=\"\$SSH_CONNECTION\" ./setup lock"
+  fi
   [ "$client" = "$ADMIN_IP" ] ||
     die "you are connected from $client, but the firewall would only allow $ADMIN_IP.
 Fix it first: sudo ./setup admin-ip $client"
