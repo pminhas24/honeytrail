@@ -160,7 +160,14 @@ UNIT
   systemctl daemon-reload
   systemctl enable -q honeytrail-firewall.service
   systemctl enable -q --now honeytrail-maintenance.timer
-  systemctl restart honeytrail-firewall.service
+  apply_firewall
+}
+
+# Never `systemctl restart` the firewall unit: Docker requires it, so systemd
+# would stop Docker, and the honeypot with it, on every change.
+apply_firewall() {
+  "$HOME_DIR/firewall.sh"
+  systemctl start honeytrail-firewall.service
 }
 
 configure_ssh() {
@@ -254,7 +261,7 @@ Fix it first: sudo ./setup admin-ip $client"
   LOCKED=yes
   save_conf
   configure_ssh
-  systemctl restart honeytrail-firewall.service
+  apply_firewall
   start_cowrie
   say "Live. Admin SSH is only on port $ADMIN_PORT, only from $ADMIN_IP"
 }
@@ -264,7 +271,7 @@ admin_ip() {
   check_ip "${1:-}"
   ADMIN_IP=$1
   save_conf
-  systemctl restart honeytrail-firewall.service
+  apply_firewall
   echo "Admin SSH now accepts connections from $ADMIN_IP only."
 }
 
