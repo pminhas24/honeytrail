@@ -79,8 +79,12 @@ data_volume() {
     mv "$DATA/data.img.new" "$DATA/data.img"
   fi
   chmod 600 "$DATA/data.img"
-  local entry="$DATA/data.img $DATA/var ext4 loop,noexec,nosuid,nodev,noatime 0 2"
+  local entry="$DATA/data.img $DATA/var ext4 loop,nofail,noexec,nosuid,nodev,noatime 0 2"
   grep -qxF "$entry" /etc/fstab || echo "$entry" >>/etc/fstab
+  # nofail: a damaged image must not stop the boot, or SSH would never start.
+  # In that case Docker must stay down, so Cowrie cannot write to the system disk.
+  mkdir -p /etc/systemd/system/docker.service.d
+  printf '[Unit]\nRequiresMountsFor=%s\n' "$DATA/var" >/etc/systemd/system/docker.service.d/honeytrail.conf
   mountpoint -q "$DATA/var" || mount "$DATA/var"
   # 999 is the user inside the Cowrie image. The log-pull user can enter the
   # log folder; only root and Cowrie can see captured files.
@@ -147,11 +151,10 @@ ExecStart=$HOME_DIR/maintenance
 UNIT
   cat >/etc/systemd/system/honeytrail-maintenance.timer <<'UNIT'
 [Unit]
-Description=Honeytrail daily clean-up
+Description=Honeytrail hourly clean-up
 
 [Timer]
-OnCalendar=daily
-RandomizedDelaySec=30m
+OnCalendar=hourly
 Persistent=true
 
 [Install]
@@ -200,12 +203,16 @@ CFG
     systemctl restart ssh.socket
   fi
   systemctl restart ssh.service
-  ss -Hltn "sport = :$ADMIN_PORT" | grep -q . || die "SSH is not listening on port $ADMIN_PORT"
+  [ -n "$(ss -Hltn "sport = :$ADMIN_PORT")" ] || die "SSH is not listening on port $ADMIN_PORT"
 }
 
 start_cowrie() {
   say "Starting Cowrie on ports 22 and 23"
-  ! ss -Hltnp "sport = :22" | grep -q sshd || die "the real SSH server is still on port 22"
+  # Port 22 can be held by sshd or, with socket activation, by systemd itself.
+  local holder
+  holder=$(ss -Hltnp "sport = :22" | grep -v docker-proxy || true)
+  [ -z "$holder" ] ||
+    die "something other than Cowrie still uses port 22. Look for a Port line in /etc/ssh/sshd_config"
   docker compose -f "$HOME_DIR/docker-compose.yml" up -d --quiet-pull
 }
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Daily clean-up of the honeypot's own data (honeytrail-maintenance.timer).
+# Hourly clean-up of the honeypot's own data (honeytrail-maintenance.timer).
 # Captured files are only ever deleted, never opened.
 set -euo pipefail
 VAR=/srv/honeytrail/var
