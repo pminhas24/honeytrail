@@ -1,0 +1,12 @@
+# One-shot container that creates the lab's TLS certificates in stack/generated.
+name: honeytrail-certs
+services:
+  generator:
+    image: wazuh/wazuh-certs-generator:0.0.5@sha256:1be9f9abfb6a37ac7bd3d6d707e1b43589c2b81b23c01a46992e93832795abf9
+    hostname: wazuh-certs-generator
+    environment:
+      CERT_TOOL_VERSION: "4.14"
+      CERT_TOOL_REPOSITORY: prod
+    volumes:
+      - ./generated/certs/:/certificates/
+      - ./config/certs.yml:/config/certs.yml:ro

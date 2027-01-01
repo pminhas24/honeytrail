@@ -1,0 +1,135 @@
+# Local lab: Cowrie + single-node Wazuh. Every published port is bound to
+# 127.0.0.1, so nothing here is reachable from the network.
+# Run it through `python -m honeytrail start`, which generates the secrets first.
+name: honeytrail
+
+services:
+  cowrie:
+    image: cowrie/cowrie:3.1.14@sha256:0e3237cd74b5f838b0e5ca7fbd12eb9667592b50ae66317f55d3a18227baea9e
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:2222:2222"
+      - "127.0.0.1:2223:2223"
+    environment:
+      COWRIE_HONEYPOT_SENSOR_NAME: local-lab
+      COWRIE_TELNET_ENABLED: "yes"
+    volumes:
+      - ./config/cowrie/userdb.txt:/cowrie/cowrie-git/etc/userdb.txt:ro
+      - cowrie-log:/cowrie/cowrie-git/var/log/cowrie
+      - cowrie-lib:/cowrie/cowrie-git/var/lib/cowrie
+    networks: [trap]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 128
+    logging: &logging
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+
+  wazuh.manager:
+    image: wazuh/wazuh-manager:4.14.12@sha256:f7886406c49da4aa4fe3636f3e9e2d564c8b97c45e72c28d6c73f011114a2290
+    hostname: wazuh.manager
+    restart: unless-stopped
+    ulimits:
+      memlock: {soft: -1, hard: -1}
+      nofile: {soft: 655360, hard: 655360}
+    environment:
+      INDEXER_URL: https://wazuh.indexer:9200
+      INDEXER_USERNAME: admin
+      INDEXER_PASSWORD: ${INDEXER_PASSWORD:?run python -m honeytrail setup}
+      FILEBEAT_SSL_VERIFICATION_MODE: full
+      SSL_CERTIFICATE_AUTHORITIES: /etc/ssl/root-ca.pem
+      SSL_CERTIFICATE: /etc/ssl/filebeat.pem
+      SSL_KEY: /etc/ssl/filebeat.key
+      API_USERNAME: wazuh-wui
+      API_PASSWORD: ${API_PASSWORD:?run python -m honeytrail setup}
+    volumes:
+      - wazuh-api:/var/ossec/api/configuration
+      - wazuh-etc:/var/ossec/etc
+      - wazuh-logs:/var/ossec/logs
+      - wazuh-queue:/var/ossec/queue
+      - filebeat-etc:/etc/filebeat
+      - filebeat-var:/var/lib/filebeat
+      - ./generated/certs/root-ca-manager.pem:/etc/ssl/root-ca.pem:ro
+      - ./generated/certs/wazuh.manager.pem:/etc/ssl/filebeat.pem:ro
+      - ./generated/certs/wazuh.manager-key.pem:/etc/ssl/filebeat.key:ro
+      - ./config/wazuh/ossec.conf:/wazuh-config-mount/etc/ossec.conf:ro
+      - ./config/wazuh/local_internal_options.conf:/wazuh-config-mount/etc/local_internal_options.conf:ro
+      - ../wazuh/rules/honeytrail_rules.xml:/wazuh-config-mount/etc/rules/honeytrail_rules.xml:ro
+      # Log sources. Wazuh only ever reads these. Captured files live in the
+      # separate cowrie-lib volume, which is never mounted here.
+      - cowrie-log:/honeytrail/local:ro
+      - ../data/logs/sample:/honeytrail/sample:ro
+      - ../data/logs/pulled:/honeytrail/pulled:ro
+    networks: [siem]
+    logging: *logging
+
+  wazuh.indexer:
+    image: wazuh/wazuh-indexer:4.14.12@sha256:0f2510adb97bd9fb7032138728c4cb71bc296824f6f399a7fd3412ff37b5dfcf
+    hostname: wazuh.indexer
+    restart: unless-stopped
+    environment:
+      OPENSEARCH_JAVA_OPTS: "-Xms1g -Xmx1g"
+    ulimits:
+      memlock: {soft: -1, hard: -1}
+      nofile: {soft: 65536, hard: 65536}
+    volumes:
+      - indexer-data:/var/lib/wazuh-indexer
+      - ./generated/certs/root-ca.pem:/usr/share/wazuh-indexer/config/certs/root-ca.pem:ro
+      - ./generated/certs/wazuh.indexer-key.pem:/usr/share/wazuh-indexer/config/certs/wazuh.indexer.key:ro
+      - ./generated/certs/wazuh.indexer.pem:/usr/share/wazuh-indexer/config/certs/wazuh.indexer.pem:ro
+      - ./generated/certs/admin.pem:/usr/share/wazuh-indexer/config/certs/admin.pem:ro
+      - ./generated/certs/admin-key.pem:/usr/share/wazuh-indexer/config/certs/admin-key.pem:ro
+      - ./config/indexer/opensearch.yml:/usr/share/wazuh-indexer/config/opensearch.yml:ro
+      - ./generated/internal_users.yml:/usr/share/wazuh-indexer/config/opensearch-security/internal_users.yml:ro
+    networks: [siem]
+    logging: *logging
+
+  wazuh.dashboard:
+    image: wazuh/wazuh-dashboard:4.14.12@sha256:c4e3395ac49013d4d948ddbe90614927e6753462a6796c7deda393af94c3caf8
+    hostname: wazuh.dashboard
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-9443}:5601"
+    environment:
+      INDEXER_USERNAME: admin
+      INDEXER_PASSWORD: ${INDEXER_PASSWORD:?run python -m honeytrail setup}
+      WAZUH_API_URL: https://wazuh.manager
+      DASHBOARD_USERNAME: kibanaserver
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:?run python -m honeytrail setup}
+      API_USERNAME: wazuh-wui
+      API_PASSWORD: ${API_PASSWORD:?run python -m honeytrail setup}
+    volumes:
+      - ./generated/certs/wazuh.dashboard.pem:/usr/share/wazuh-dashboard/certs/wazuh-dashboard.pem:ro
+      - ./generated/certs/wazuh.dashboard-key.pem:/usr/share/wazuh-dashboard/certs/wazuh-dashboard-key.pem:ro
+      - ./generated/certs/root-ca.pem:/usr/share/wazuh-dashboard/certs/root-ca.pem:ro
+      - ./config/dashboard/opensearch_dashboards.yml:/usr/share/wazuh-dashboard/config/opensearch_dashboards.yml:ro
+      - dashboard-config:/usr/share/wazuh-dashboard/data/wazuh/config
+      - dashboard-custom:/usr/share/wazuh-dashboard/plugins/wazuh/public/assets/custom
+    depends_on: [wazuh.indexer]
+    networks: [siem]
+    logging: *logging
+
+networks:
+  # No masquerading: published ports work, but connections Cowrie opens get no
+  # replies, so an emulated wget can never fetch a real payload.
+  trap:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+  siem: {}
+
+volumes:
+  cowrie-log:
+  cowrie-lib:
+  wazuh-api:
+  wazuh-etc:
+  wazuh-logs:
+  wazuh-queue:
+  filebeat-etc:
+  filebeat-var:
+  indexer-data:
+  dashboard-config:
+  dashboard-custom:

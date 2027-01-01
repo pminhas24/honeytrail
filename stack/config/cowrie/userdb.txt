@@ -1,0 +1,12 @@
+# username:unused:password   first match wins, "!" denies, "*" matches anything.
+# A few weak passwords get in so sessions can be observed. Everything else
+# fails, which is what gives the brute-force rules something to detect.
+root:x:!root
+root:x:admin123
+root:x:password
+root:x:1qaz2wsx
+root:x:toor
+admin:x:admin
+admin:x:admin123
+ubuntu:x:ubuntu
+pi:x:raspberry

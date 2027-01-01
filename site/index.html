@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Honeytrail: what attackers do on a decoy server</title>
+<meta name="description" content="Counts from an SSH and Telnet honeypot: when visitors arrive, what they try, and which ATT&amp;CK techniques they use.">
+<meta name="theme-color" content="#dfeccd">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/national-park.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the statistics</a>
+
+<!-- Shown until app.js reads "synthetic": false. If loading fails, it stays. -->
+<div id="sample-banner" class="banner" role="note">
+  <strong>Sample data.</strong> Every number here is synthetic and made for testing. None of it describes a real attack.
+</div>
+
+<main id="main">
+  <header class="intro">
+    <h1>Honeytrail</h1>
+    <p>This is a decoy server that looks easy to break into. It records what visitors do once they find it. The ground below rises with the number of visits each day.</p>
+  </header>
+
+  <p id="status" role="status">Loading statistics.</p>
+
+  <div id="stats" hidden>
+    <figure class="profile">
+      <figcaption id="profile-caption">Sessions per day</figcaption>
+      <div id="profile"></div>
+      <details>
+        <summary>Show daily numbers as a table</summary>
+        <div class="table-scroll"><table id="daily"><caption>Sessions per day</caption></table></div>
+      </details>
+    </figure>
+
+    <dl id="totals" class="totals"></dl>
+
+    <section aria-labelledby="route-title">
+      <h2 id="route-title">The route intruders take</h2>
+      <p class="lede">Each marker is a stage, in the order a break-in usually unfolds. The numbers are alerts for each MITRE ATT&amp;CK technique.</p>
+      <div class="route-wrap"><ol id="route"></ol></div>
+      <p class="note">An alert can count towards two techniques, so these add up to more than the alert total. The last two always match because a single rule covers both.</p>
+    </section>
+
+    <section aria-labelledby="signs-title">
+      <h2 id="signs-title">Most common</h2>
+      <div id="signs" class="signs"></div>
+      <p class="note">Country means where an address is registered. Attackers route through other people’s machines, so it says little about who they are.</p>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <h2>Reading this sheet</h2>
+  <p>Only counts are published. Addresses, passwords, links and files stay private. Usernames and commands appear only if they are on a fixed list of well-known names, and everything else is counted as “other”.</p>
+  <p><a href="https://db-ip.com">IP Geolocation by DB-IP</a>, used under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. ATT&amp;CK is a registered trademark of The MITRE Corporation.</p>
+</footer>
+<noscript><p class="banner">This page needs JavaScript to draw its statistics. The numbers are in <a href="data/stats.json">data/stats.json</a>.</p></noscript>
+</body>
+</html>

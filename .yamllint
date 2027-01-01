@@ -1,0 +1,8 @@
+extends: default
+ignore: [.venv/, stack/generated/, stack/config/indexer/, stack/config/dashboard/]
+rules:
+  line-length: disable
+  document-start: disable
+  truthy: {check-keys: false}
+  braces: {max-spaces-inside: 1}
+  comments: {min-spaces-from-content: 1}

@@ -1,0 +1,7 @@
+// Serves site/ as static files from Cloudflare. There is no server code.
+// Deploying is a manual step: see docs/DEPLOY.md, step 10.
+{
+  "name": "honeytrail",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./site", "not_found_handling": "none" }
+}

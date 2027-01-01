@@ -1,0 +1,26 @@
+[project]
+name = "honeytrail"
+version = "1.0.0"
+description = "SSH/Telnet honeypot with a tested Wazuh detection pipeline"
+requires-python = ">=3.12"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-include = ["deploy/server/honeytrail-logs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = ["S311", "S404", "S607", "SIM905"] # sample data RNG; docker, ssh and git come from PATH
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S603", "S104", "S105", "S106", "S108"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = [
+  "engine: needs Docker; runs cases through the real Wazuh rule engine",
+  "slow: needs Docker; waits over 10 minutes for real rule windows to pass",
+  "browser: needs Chromium through Playwright",
+]

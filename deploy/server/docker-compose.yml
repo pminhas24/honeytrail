@@ -1,0 +1,45 @@
+# The honeypot server runs this and nothing else.
+name: honeytrail
+
+services:
+  cowrie:
+    image: cowrie/cowrie:3.1.14@sha256:0e3237cd74b5f838b0e5ca7fbd12eb9667592b50ae66317f55d3a18227baea9e
+    restart: unless-stopped
+    # IPv4 only, so there is a single firewall path to reason about.
+    ports:
+      - "0.0.0.0:22:2222"
+      - "0.0.0.0:23:2223"
+    environment:
+      COWRIE_HONEYPOT_SENSOR_NAME: trailhead
+      COWRIE_TELNET_ENABLED: "yes"
+      # Small caps on what one visitor can store.
+      COWRIE_HONEYPOT_DOWNLOAD_LIMIT_SIZE: "5242880"
+      COWRIE_HONEYPOT_TTYLOG_LIMIT_SIZE: "1048576"
+    volumes:
+      - ./userdb.txt:/cowrie/cowrie-git/etc/userdb.txt:ro
+      # A fixed-size filesystem mounted noexec: it can fill up without touching
+      # the system disk, and nothing stored in it can be executed.
+      - /srv/honeytrail/var/log:/cowrie/cowrie-git/var/log/cowrie
+      - /srv/honeytrail/var/lib:/cowrie/cowrie-git/var/lib/cowrie
+    networks: [trap]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 0.8
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+
+networks:
+  trap:
+    enable_ipv6: false
+    driver_opts:
+      # Fixed name, so the firewall can match it. Without masquerading, outbound
+      # connections would get no replies even if the firewall were off.
+      com.docker.network.bridge.name: br-trap
+      com.docker.network.bridge.enable_ip_masquerade: "false"

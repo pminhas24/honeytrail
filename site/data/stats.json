@@ -1,0 +1,307 @@
+{
+ "schema": 1,
+ "synthetic": true,
+ "period": {
+  "first": "2026-01-01",
+  "last": "2026-01-14"
+ },
+ "totals": {
+  "sessions": 446,
+  "sources": 412,
+  "failed_logins": 1463,
+  "successful_logins": 54,
+  "command_lines": 92,
+  "detections": 191
+ },
+ "daily": [
+  {
+   "date": "2026-01-01",
+   "sessions": 15
+  },
+  {
+   "date": "2026-01-02",
+   "sessions": 21
+  },
+  {
+   "date": "2026-01-03",
+   "sessions": 21
+  },
+  {
+   "date": "2026-01-04",
+   "sessions": 31
+  },
+  {
+   "date": "2026-01-05",
+   "sessions": 25
+  },
+  {
+   "date": "2026-01-06",
+   "sessions": 55
+  },
+  {
+   "date": "2026-01-07",
+   "sessions": 35
+  },
+  {
+   "date": "2026-01-08",
+   "sessions": 25
+  },
+  {
+   "date": "2026-01-09",
+   "sessions": 21
+  },
+  {
+   "date": "2026-01-10",
+   "sessions": 31
+  },
+  {
+   "date": "2026-01-11",
+   "sessions": 41
+  },
+  {
+   "date": "2026-01-12",
+   "sessions": 65
+  },
+  {
+   "date": "2026-01-13",
+   "sessions": 35
+  },
+  {
+   "date": "2026-01-14",
+   "sessions": 25
+  }
+ ],
+ "usernames": {
+  "top": [
+   {
+    "name": "root",
+    "count": 566
+   },
+   {
+    "name": "admin",
+    "count": 264
+   },
+   {
+    "name": "ubuntu",
+    "count": 149
+   },
+   {
+    "name": "user",
+    "count": 149
+   },
+   {
+    "name": "test",
+    "count": 91
+   },
+   {
+    "name": "guest",
+    "count": 58
+   },
+   {
+    "name": "pi",
+    "count": 50
+   },
+   {
+    "name": "oracle",
+    "count": 49
+   },
+   {
+    "name": "deploy",
+    "count": 48
+   },
+   {
+    "name": "postgres",
+    "count": 48
+   }
+  ],
+  "other": 45
+ },
+ "commands": {
+  "top": [
+   {
+    "name": "echo",
+    "count": 20
+   },
+   {
+    "name": "exit",
+    "count": 12
+   },
+   {
+    "name": "ls",
+    "count": 11
+   },
+   {
+    "name": "whoami",
+    "count": 7
+   },
+   {
+    "name": "cat",
+    "count": 6
+   },
+   {
+    "name": "mkdir",
+    "count": 6
+   },
+   {
+    "name": "pwd",
+    "count": 6
+   },
+   {
+    "name": "chmod",
+    "count": 4
+   },
+   {
+    "name": "crontab",
+    "count": 4
+   },
+   {
+    "name": "grep",
+    "count": 4
+   }
+  ],
+  "other": 36
+ },
+ "countries": {
+  "top": [
+   {
+    "name": "FR",
+    "count": 89
+   },
+   {
+    "name": "VN",
+    "count": 82
+   },
+   {
+    "name": "NL",
+    "count": 46
+   },
+   {
+    "name": "IN",
+    "count": 44
+   },
+   {
+    "name": "US",
+    "count": 42
+   },
+   {
+    "name": "DE",
+    "count": 41
+   },
+   {
+    "name": "BR",
+    "count": 40
+   },
+   {
+    "name": "SG",
+    "count": 28
+   }
+  ],
+  "other": 0
+ },
+ "techniques": [
+  {
+   "id": "T1110.001",
+   "name": "Password Guessing",
+   "tactic": "Credential Access",
+   "count": 142
+  },
+  {
+   "id": "T1078",
+   "name": "Valid Accounts",
+   "tactic": "Initial Access",
+   "count": 40
+  },
+  {
+   "id": "T1082",
+   "name": "System Information Discovery",
+   "tactic": "Discovery",
+   "count": 12
+  },
+  {
+   "id": "T1105",
+   "name": "Ingress Tool Transfer",
+   "tactic": "Command and Control",
+   "count": 6
+  },
+  {
+   "id": "T1098.004",
+   "name": "SSH Authorized Keys",
+   "tactic": "Persistence",
+   "count": 6
+  },
+  {
+   "id": "T1053.003",
+   "name": "Cron",
+   "tactic": "Persistence",
+   "count": 6
+  },
+  {
+   "id": "T1496",
+   "name": "Resource Hijacking",
+   "tactic": "Impact",
+   "count": 7
+  },
+  {
+   "id": "T1070.003",
+   "name": "Clear Command History",
+   "tactic": "Stealth",
+   "count": 12
+  },
+  {
+   "id": "T1685.006",
+   "name": "Clear Linux or Mac System Logs",
+   "tactic": "Defense Impairment",
+   "count": 12
+  }
+ ],
+ "detections": [
+  {
+   "rule": 100110,
+   "name": "SSH brute force",
+   "level": 10,
+   "count": 102
+  },
+  {
+   "rule": 100120,
+   "name": "Login after repeated failures",
+   "level": 14,
+   "count": 40
+  },
+  {
+   "rule": 100130,
+   "name": "System discovery",
+   "level": 6,
+   "count": 12
+  },
+  {
+   "rule": 100140,
+   "name": "File download",
+   "level": 10,
+   "count": 6
+  },
+  {
+   "rule": 100150,
+   "name": "SSH key persistence",
+   "level": 12,
+   "count": 6
+  },
+  {
+   "rule": 100160,
+   "name": "Cron persistence",
+   "level": 11,
+   "count": 6
+  },
+  {
+   "rule": 100170,
+   "name": "Cryptominer",
+   "level": 13,
+   "count": 7
+  },
+  {
+   "rule": 100180,
+   "name": "Log or history clearing",
+   "level": 9,
+   "count": 12
+  }
+ ]
+}
