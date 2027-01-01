@@ -49,12 +49,14 @@ def engine():
             r"(ERROR|CRITICAL|WARNING).*(rule|mitre|honeytrail)", x, re.I)]  # fmt: skip
         assert not problems, problems
 
-        def feed(sequences):
+        def feed(sequences, seconds=False):
             result = docker(
                 "exec", "-i", name, PYTHON, "/honeytrail/engine/logtest_driver.py",
                 input=json.dumps(sequences),
             )  # fmt: skip
             assert result.returncode == 0, result.stderr + docker("logs", name).stderr[-2000:]
+            if seconds:
+                return [[x["seconds"] for x in lines] for lines in json.loads(result.stdout)]
             return [
                 [int(line["rule"]["id"]) if line["rule"] else None for line in lines]
                 for lines in json.loads(result.stdout)
@@ -78,6 +80,14 @@ def results(engine):
     for i, sequence in enumerate(cases.NOT_COMMANDS):
         flat["other", 0, i] = sequence
     return dict(zip(flat, engine(list(flat.values())), strict=True))
+
+
+def test_hostile_lines_do_not_stall_the_engine(engine):
+    """Timed one by one inside the container, so one slow pattern cannot hide in an average."""
+    # The first line opens the session, which takes time of its own. The second is timed.
+    timed = engine([cases.run("ls") + cases.run(line) for line in cases.SLOW], seconds=True)
+    slowest, line = max((lines[-1], case) for lines, case in zip(timed, cases.SLOW, strict=True))
+    assert slowest < 0.5, f"{slowest:.2f}s for {line[:20]!r}..."
 
 
 def params(table):

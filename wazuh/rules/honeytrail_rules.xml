@@ -10,9 +10,13 @@
 
   Shell metacharacters are written as PCRE2 hex escapes to keep the XML valid:
     \x3E is the redirect sign, \x26 is an ampersand, \x60 is a backtick.
-  "Command position" means start of line or straight after ; | ( { ` or an
-  ampersand, optionally behind sudo/nohup/busybox and a path. It stops words
-  such as "echo uname" from matching.
+  "Command position" means the start, or straight after a newline ; | ( { ` or
+  an ampersand, optionally behind words like sudo, then or sh -c, and a path.
+  It stops words such as "echo uname" from matching.
+
+  Attackers choose this text, so every repeat that could be tried from many
+  starting points has an upper limit. Without limits, one long line of
+  "rm rm rm ..." kept the single analysis thread busy for seconds.
 -->
 <group name="honeytrail,cowrie,">
 
@@ -72,7 +76,7 @@
   <!-- 3. System discovery -->
   <rule id="100130" level="6">
     <if_sid>100103</if_sid>
-    <field name="input" type="pcre2">(?:^|[;|({\x26\x60])\s*(?:(?:sudo|nohup|busybox|/bin/busybox)\s+)*(?:/[\w./-]*/)?(?:(?:uname|lscpu|nproc|hostnamectl|lsb_release|dmidecode|free|uptime)(?![\w.-])|(?:cat|head|tail|more|less|grep)\s[^;|\x26]*(?:/proc/(?:cpuinfo|meminfo|version|uptime)|/etc/(?:os-release|issue|lsb-release))\b)</field>
+    <field name="input" type="pcre2">(?:^|[;|({\x26\x60\n\r])[ \t]*(?:(?:sudo|nohup|busybox|/bin/busybox|then|do|else|exec|(?:/bin/)?(?:ba|da|a)?sh[ \t]+-c)[ \t]+["']?)*(?:/[\w./-]*/)?(?:(?:uname|lscpu|nproc|hostnamectl|lsb_release|dmidecode|free|uptime)(?![\w.-])|(?:cat|head|tail|more|less|grep)\s[^;|\x26\n\r]{0,300}(?:/proc/(?:cpuinfo|meminfo|version|uptime)|/etc/(?:os-release|issue|lsb-release))\b)</field>
     <description>Honeypot: system discovery command from $(src_ip).</description>
     <mitre>
       <id>T1082</id>
@@ -83,7 +87,7 @@
   <!-- 4. File download. Needs a remote target, so "wget - -help" stays quiet. -->
   <rule id="100140" level="10">
     <if_sid>100103</if_sid>
-    <field name="input" type="pcre2">(?i)(?:^|[;|({\x26\x60])\s*(?:(?:sudo|nohup|busybox|/bin/busybox)\s+)*(?:/[\w./-]*/)?(?:wget|curl|tftp)\s[^;|]*?(?:(?:https?|ftp|tftp)://|(?:\d{1,3}\.){3}\d{1,3}|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/)</field>
+    <field name="input" type="pcre2">(?i)(?:^|[;|({\x26\x60\n\r])[ \t]*(?:(?:sudo|nohup|busybox|/bin/busybox|then|do|else|exec|(?:/bin/)?(?:ba|da|a)?sh[ \t]+-c)[ \t]+["']?)*(?:/[\w./-]*/)?(?:wget|curl|tftp)\s[^;|\n\r]{0,500}?(?:(?:https?|ftp|tftp)://|(?:\d{1,3}\.){3}\d{1,3}|\b[a-z0-9-]{1,63}\.[a-z0-9.-]{1,100}/)</field>
     <description>Honeypot: file download attempt from $(src_ip).</description>
     <mitre>
       <id>T1105</id>
@@ -94,7 +98,7 @@
   <!-- 5. SSH authorized_keys persistence. Writes only; reading it is quiet. -->
   <rule id="100150" level="12">
     <if_sid>100103</if_sid>
-    <field name="input" type="pcre2">(?:\x3E|\btee\s(?:-a\s+)?|\bof=)\s*["']?[^\s;|\x26\x3E"']*authorized_keys|\b(?:cp|mv|ln|install)\s[^;|\x26]*authorized_keys2?["']?\s*(?:$|[;|\x26])|\bsed\s+-i[^;|\x26]*authorized_keys</field>
+    <field name="input" type="pcre2">(?:\x3E|\btee\s(?:-a\s+)?|\bof=)[ \t]*["']?[^\s;|\x26\x3E"']{0,300}authorized_keys|\b(?:cp|mv|ln|install)\s[^;|\x26\n\r]{0,300}authorized_keys2?["']?[ \t]*(?:$|[;|\x26\n\r])|\bsed\s+-i[^;|\x26\n\r]{0,300}authorized_keys</field>
     <description>Honeypot: SSH authorized_keys modified from $(src_ip).</description>
     <mitre>
       <id>T1098.004</id>
@@ -105,7 +109,7 @@
   <!-- 6. Cron persistence. "crontab -l" and "crontab -r" are quiet. -->
   <rule id="100160" level="11">
     <if_sid>100103</if_sid>
-    <field name="input" type="pcre2">(?:^|[;|({\x26\x60])\s*(?:(?:sudo|nohup|busybox|/bin/busybox)\s+)*(?:/[\w./-]*/)?crontab\s+(?:-u\s+\S+\s+)?(?:-(?:\s|$|[;|)\x26])|-e\b|[^-\s;|\x26\x3E])|(?:\x3E|\btee\s(?:-a\s+)?)\s*["']?/(?:etc/cron|var/spool/cron)|\b(?:cp|mv|ln|install)\s[^;|\x26]*\s["']?/(?:etc/cron|var/spool/cron)[^\s;|\x26]*\s*(?:$|[;|\x26])</field>
+    <field name="input" type="pcre2">(?:^|[;|({\x26\x60\n\r])[ \t]*(?:(?:sudo|nohup|busybox|/bin/busybox|then|do|else|exec|(?:/bin/)?(?:ba|da|a)?sh[ \t]+-c)[ \t]+["']?)*(?:/[\w./-]*/)?crontab[ \t]+(?:-u[ \t]+\S+[ \t]+)?(?:-(?:\s|$|[;|)\x26])|-e\b|[^-\s;|\x26\x3E])|(?:\x3E|\btee\s(?:-a\s+)?)[ \t]*["']?/(?:etc/cron|var/spool/cron)|\b(?:cp|mv|ln|install)\s[^;|\x26\n\r]{0,300}\s["']?/(?:etc/cron|var/spool/cron)[^\s;|\x26]{0,300}[ \t]*(?:$|[;|\x26\n\r])</field>
     <description>Honeypot: cron persistence from $(src_ip).</description>
     <mitre>
       <id>T1053.003</id>
@@ -127,7 +131,7 @@
   <!-- 8. Log or history clearing. Appending to a log and reading one are quiet. -->
   <rule id="100180" level="9">
     <if_sid>100103</if_sid>
-    <field name="input" type="pcre2">(?:^|[;|({\x26\x60])\s*history\s+-\w*c|\b(?:rm|shred|truncate|unlink)\s[^;|\x26]*(?:\.(?:bash|zsh|ash)_history|/var/log\b)|(?:^|[^\x3E])\x3E\s*["']?(?:[^\s;|\x26\x3E]*\.(?:bash|zsh|ash)_history|/var/log/)|\bln\s[^;|\x26]*/dev/null\s+[^\s;|\x26]*_history|\bjournalctl\s[^;|\x26]*--vacuum</field>
+    <field name="input" type="pcre2">(?:^|[;|({\x26\x60\n\r])[ \t]*(?:(?:sudo|nohup|busybox|/bin/busybox|then|do|else|exec|(?:/bin/)?(?:ba|da|a)?sh[ \t]+-c)[ \t]+["']?)*(?:/[\w./-]*/)?history[ \t]+-\w*c|\b(?:rm|shred|truncate|unlink)\s[^;|\x26\n\r]{0,300}(?:\.(?:bash|zsh|ash)_history|/var/log\b)|(?:^|[^\x3E])\x3E[ \t]*["']?(?:[^\s;|\x26\x3E]{0,300}\.(?:bash|zsh|ash)_history|/var/log/)|\bln\s[^;|\x26\n\r]{0,300}/dev/null\s+[^\s;|\x26]{0,300}_history|\bjournalctl\s[^;|\x26\n\r]{0,300}--vacuum</field>
     <description>Honeypot: log or shell history clearing from $(src_ip).</description>
     <mitre>
       <id>T1070.003</id>

@@ -10,6 +10,7 @@ import json
 import socket
 import struct
 import sys
+import time
 
 SOCKET = "/var/ossec/queue/sockets/logtest"
 
@@ -53,7 +54,9 @@ def run_case(lines):
         }
         if token:
             params["token"] = token
+        start = time.monotonic()
         data = call("log_processing", params)
+        seconds = time.monotonic() - start
         if data.get("codemsg", 0) < 0:
             raise RuntimeError(f"logtest rejected event: {data.get('messages')}")
         token = data["token"]
@@ -61,6 +64,7 @@ def run_case(lines):
         results.append(
             {
                 "rule": output.get("rule"),
+                "seconds": seconds,
                 "alert": data.get("alert", False),
                 "decoder": output.get("decoder", {}).get("name"),
                 "messages": data.get("messages", []),

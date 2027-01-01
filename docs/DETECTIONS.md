@@ -18,6 +18,8 @@ Technique IDs were checked against MITRE's official STIX data, Enterprise ATT&CK
 - **Command rules read `cowrie.command.input` only.** Text in usernames, passwords or client
   versions cannot trigger them. Files uploaded over SFTP or SCP are not covered.
 - **Simple obfuscation gets past them.** `w'g'et`, base64 and variables are not decoded.
+- **Padding can get past them too.** Repeats in the patterns have upper limits (300 to 500
+  characters), so that a crafted line cannot stall the engine. A very long argument exceeds them.
 
 On a honeypot every login is uninvited, so "false positive" below mostly means "what this would
 catch on a normal server". That is the question to ask before reusing a rule elsewhere.
