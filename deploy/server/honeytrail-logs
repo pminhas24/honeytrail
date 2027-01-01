@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""The only program the log-pull SSH key may run (see authorized_keys).
+
+Two read-only requests, taken from SSH_ORIGINAL_COMMAND:
+  list               JSON object of {"YYYY-MM-DD": size in bytes}
+  read DAY OFFSET    raw bytes of that day's log, starting at OFFSET
+
+Cowrie writes cowrie.json and renames it to cowrie.json.YYYY-MM-DD at midnight
+UTC. Files are addressed by day so a rename between two requests is harmless.
+"""
+
+import datetime
+import json
+import os
+import re
+import sys
+
+FOLDER = os.environ.get("HONEYTRAIL_LOG_DIR", "/srv/honeytrail/var/log")
+MAX_BYTES = 20_000_000
+NAME = re.compile(r"cowrie\.json(?:\.(\d{4}-\d{2}-\d{2}))?")
+READ = re.compile(r"read (\d{4}-\d{2}-\d{2}) (\d{1,12})")
+
+
+def open_logs():
+    """Day -> open file. Symlinks are refused. A renamed file wins over the live one."""
+    files = {}
+    for name in sorted(os.listdir(FOLDER), reverse=True):
+        match = NAME.fullmatch(name)
+        if not match:
+            continue
+        try:
+            flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+            handle = os.fdopen(os.open(os.path.join(FOLDER, name), flags), "rb")
+        except OSError:
+            continue
+        # Cowrie names the finished file after the day it was last written.
+        written = os.fstat(handle.fileno()).st_mtime
+        live_day = datetime.datetime.fromtimestamp(written, datetime.UTC)
+        files.setdefault(match.group(1) or live_day.strftime("%Y-%m-%d"), handle)
+    return files
+
+
+def main():
+    request = os.environ.get("SSH_ORIGINAL_COMMAND", "")
+    read = READ.fullmatch(request)
+    if request == "list":
+        sizes = {day: os.fstat(f.fileno()).st_size for day, f in open_logs().items()}
+        print(json.dumps(dict(sorted(sizes.items()))))
+    elif read:
+        handle = open_logs().get(read.group(1))
+        if handle is None:
+            sys.exit("no log for that day")
+        handle.seek(int(read.group(2)))
+        sys.stdout.buffer.write(handle.read(MAX_BYTES))
+    else:
+        sys.exit("only 'list' and 'read DAY OFFSET' are allowed")
+
+
+if __name__ == "__main__":
+    main()
