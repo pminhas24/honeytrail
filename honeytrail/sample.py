@@ -18,7 +18,8 @@ from pathlib import Path
 SENSOR = "SYNTHETIC-sample"
 SEED = 20260101
 START = datetime(2026, 1, 1, tzinfo=UTC)
-DAYS = 14
+# How busy each day is. Uneven on purpose, so the chart has some shape.
+BUSY = (1, 2, 2, 4, 3, 9, 5, 3, 2, 4, 6, 11, 5, 3)
 
 # Made-up geography for reserved addresses. Not evidence about any country.
 COUNTRY_NETS: dict[str, str] = {
@@ -143,9 +144,7 @@ class Generator:
 
     def build(self) -> list[dict]:
         rng = self.rng
-        for day in range(DAYS):
-            # Background noise rises and falls so the chart has some shape.
-            busy = 1 + (day % 5) + (4 if day in (5, 10) else 0)
+        for day, busy in enumerate(BUSY):
 
             def at() -> datetime:
                 return START + timedelta(days=day, seconds=rng.randint(0, 80_000))  # noqa: B023
@@ -155,6 +154,9 @@ class Generator:
                 self.session(
                     at(), next(self.ips), failures=rng.randint(0, 2), telnet=rng.random() < 0.3
                 )
+            # A few scanners come back every day and only look at the banner.
+            for n in range(1 + busy // 2):
+                self.session(at(), f"198.18.9.{n + 1}")
             # Somebody walks straight in and does nothing interesting.
             self.session(at(), next(self.ips), success=True, commands=rng.choice(HARMLESS))
             # Brute force that never gets in.

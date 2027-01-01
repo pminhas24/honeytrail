@@ -1,0 +1,286 @@
+#!/bin/bash
+# Turns a fresh Ubuntu 24.04 server into the honeypot. Every step can be run
+# again safely. Follow docs/DEPLOY.md, which explains each one:
+#
+#   sudo ./setup prepare ADMIN_IP "ADMIN_PUBLIC_KEY" "LOG_PULL_PUBLIC_KEY"
+#   sudo SSH_CONNECTION="$SSH_CONNECTION" ./setup lock
+#   sudo ./setup admin-ip NEW_IP
+#   sudo ./setup status
+set -euo pipefail
+
+ADMIN_USER=trailadmin
+PULL_USER=logpull
+CONF=/etc/honeytrail.conf
+HOME_DIR=/opt/honeytrail
+DATA=/srv/honeytrail
+IMAGE_SIZE=${HONEYTRAIL_DATA_SIZE:-4G}
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+export DEBIAN_FRONTEND=noninteractive
+
+say() { printf '\n== %s\n' "$*"; }
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+load_conf() {
+  [ -f "$CONF" ] || die "run 'setup prepare' first"
+  # shellcheck source=/dev/null
+  source "$CONF"
+}
+
+save_conf() {
+  printf 'ADMIN_IP=%s\nADMIN_PORT=%s\nLOCKED=%s\n' "$ADMIN_IP" "$ADMIN_PORT" "$LOCKED" >"$CONF.new"
+  chmod 600 "$CONF.new"
+  mv "$CONF.new" "$CONF"
+}
+
+check_ip() {
+  python3 - "$1" <<'PY' || die "'$1' is not a public IPv4 address"
+import ipaddress, sys
+try:
+    ok = ipaddress.IPv4Address(sys.argv[1]).is_global
+except ValueError:
+    ok = False
+sys.exit(not ok)
+PY
+}
+
+check_key() {
+  [[ $1 != *$'\n'* ]] || die "the $2 key must be a single line"
+  [[ $1 =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+(\ [A-Za-z0-9@._-]+)?$ ]] ||
+    die "the $2 key must look like: ssh-ed25519 AAAA... name"
+  ssh-keygen -l -f - <<<"$1" >/dev/null || die "the $2 key is damaged"
+}
+
+install_packages() {
+  say "Installing updates and Docker"
+  apt-get update -q
+  apt-get -y -q -o Dpkg::Options::=--force-confold upgrade
+  apt-get -y -q install docker.io docker-compose-v2 iptables python3 openssh-server unattended-upgrades
+}
+
+automatic_updates() {
+  say "Turning on automatic security updates, with a reboot at 04:30 when needed"
+  cat >/etc/apt/apt.conf.d/52honeytrail <<'CFG'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "04:30";
+CFG
+  mkdir -p /etc/systemd/journald.conf.d
+  printf '[Journal]\nSystemMaxUse=200M\n' >/etc/systemd/journald.conf.d/honeytrail.conf
+  systemctl restart systemd-journald
+}
+
+data_volume() {
+  say "Creating the $IMAGE_SIZE data volume (noexec)"
+  mkdir -p "$DATA/var"
+  if [ ! -f "$DATA/data.img" ]; then
+    fallocate -l "$IMAGE_SIZE" "$DATA/data.img.new"
+    mkfs.ext4 -q -F "$DATA/data.img.new"
+    mv "$DATA/data.img.new" "$DATA/data.img"
+  fi
+  chmod 600 "$DATA/data.img"
+  local entry="$DATA/data.img $DATA/var ext4 loop,noexec,nosuid,nodev,noatime 0 2"
+  grep -qxF "$entry" /etc/fstab || echo "$entry" >>/etc/fstab
+  mountpoint -q "$DATA/var" || mount "$DATA/var"
+  # 999 is the user inside the Cowrie image. The log-pull user can enter the
+  # log folder; only root and Cowrie can see captured files.
+  install -d -o 999 -g 999 -m 0755 "$DATA/var/log"
+  install -d -o 999 -g 999 -m 0700 "$DATA/var/lib" "$DATA/var/lib/downloads" "$DATA/var/lib/tty" \
+    "$DATA/var/lib/snapshots"
+}
+
+accounts() {
+  say "Creating the accounts $ADMIN_USER and $PULL_USER"
+  id "$ADMIN_USER" &>/dev/null || adduser --disabled-password --gecos "" "$ADMIN_USER"
+  echo "$ADMIN_USER ALL=(ALL) NOPASSWD:ALL" >/etc/sudoers.d/honeytrail
+  chmod 440 /etc/sudoers.d/honeytrail
+  visudo -cqf /etc/sudoers.d/honeytrail
+  install -d -o "$ADMIN_USER" -g "$ADMIN_USER" -m 700 "/home/$ADMIN_USER/.ssh"
+  write_keys
+}
+
+write_keys() {
+  # The admin key file is only created once, so later manual edits survive.
+  local admin_keys="/home/$ADMIN_USER/.ssh/authorized_keys"
+  [ -s "$admin_keys" ] || echo "$ADMIN_KEY" >"$admin_keys"
+  chown "$ADMIN_USER:$ADMIN_USER" "$admin_keys"
+  chmod 600 "$admin_keys"
+
+  # The home folder belongs to root, so this user cannot change its own key file.
+  id "$PULL_USER" &>/dev/null || adduser --system --group --shell /bin/sh --home "/var/lib/$PULL_USER" "$PULL_USER"
+  install -d -o root -g root -m 755 "/var/lib/$PULL_USER" "/var/lib/$PULL_USER/.ssh"
+  echo "restrict,command=\"/usr/local/bin/honeytrail-logs\" $PULL_KEY" \
+    >"/var/lib/$PULL_USER/.ssh/authorized_keys"
+  chmod 644 "/var/lib/$PULL_USER/.ssh/authorized_keys"
+}
+
+install_files() {
+  install -m 755 "$HERE/honeytrail-logs" /usr/local/bin/honeytrail-logs
+  install -d -m 755 "$HOME_DIR"
+  install -m 755 "$HERE/firewall.sh" "$HERE/maintenance" "$HOME_DIR/"
+  install -m 644 "$HERE/docker-compose.yml" "$HERE/userdb.txt" "$HOME_DIR/"
+
+  cat >/etc/systemd/system/honeytrail-firewall.service <<UNIT
+[Unit]
+Description=Honeytrail firewall
+DefaultDependencies=no
+After=local-fs.target
+Before=network-pre.target docker.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=$HOME_DIR/firewall.sh
+
+[Install]
+WantedBy=multi-user.target
+RequiredBy=docker.service
+UNIT
+  cat >/etc/systemd/system/honeytrail-maintenance.service <<UNIT
+[Unit]
+Description=Honeytrail clean-up
+
+[Service]
+Type=oneshot
+ExecStart=$HOME_DIR/maintenance
+UNIT
+  cat >/etc/systemd/system/honeytrail-maintenance.timer <<'UNIT'
+[Unit]
+Description=Honeytrail daily clean-up
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=30m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+  systemctl daemon-reload
+  systemctl enable -q honeytrail-firewall.service
+  systemctl enable -q --now honeytrail-maintenance.timer
+  systemctl restart honeytrail-firewall.service
+}
+
+configure_ssh() {
+  # Ubuntu 24.04 opens the SSH ports from ssh.socket, which reads these Port
+  # lines through a generator. The main config includes sshd_config.d first, and
+  # the first value wins, so this file overrides provider defaults.
+  local ports="Port $ADMIN_PORT" root_login=no users="$ADMIN_USER $PULL_USER"
+  if [ "$LOCKED" != yes ]; then
+    ports=$'Port 22\n'"$ports"
+    root_login=prohibit-password
+    # Keep whoever is logged in now able to log in until the lock step.
+    users="$users root ${SUDO_USER:-}"
+  fi
+  cat >/etc/ssh/sshd_config.d/00-honeytrail.conf <<CFG
+$ports
+PermitRootLogin $root_login
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AuthenticationMethods publickey
+AllowUsers $users
+AllowAgentForwarding no
+AllowTcpForwarding no
+X11Forwarding no
+MaxAuthTries 3
+CFG
+  mkdir -p /run/sshd
+  sshd -t || die "sshd rejected the new settings; nothing was restarted"
+  systemctl daemon-reload
+  if systemctl is-enabled -q ssh.socket 2>/dev/null; then
+    systemctl restart ssh.socket
+  fi
+  systemctl restart ssh.service
+  ss -Hltn "sport = :$ADMIN_PORT" | grep -q . || die "SSH is not listening on port $ADMIN_PORT"
+}
+
+start_cowrie() {
+  say "Starting Cowrie on ports 22 and 23"
+  ! ss -Hltnp "sport = :22" | grep -q sshd || die "the real SSH server is still on port 22"
+  docker compose -f "$HOME_DIR/docker-compose.yml" up -d --quiet-pull
+}
+
+prepare() {
+  [ $# -eq 3 ] || die 'usage: setup prepare ADMIN_IP "ADMIN_PUBLIC_KEY" "LOG_PULL_PUBLIC_KEY"'
+  # shellcheck source=/dev/null
+  . /etc/os-release
+  [ "$ID $VERSION_ID" = "ubuntu 24.04" ] || die "this script supports Ubuntu 24.04 only"
+  check_ip "$1"
+  ADMIN_KEY=$2 PULL_KEY=$3
+  check_key "$ADMIN_KEY" admin
+  check_key "$PULL_KEY" log-pull
+  [ "$(cut -d' ' -f2 <<<"$ADMIN_KEY")" != "$(cut -d' ' -f2 <<<"$PULL_KEY")" ] ||
+    die "the admin key and the log-pull key must be different"
+
+  LOCKED=no
+  ADMIN_PORT=$(shuf -i 20000-29999 -n 1)
+  if [ -f "$CONF" ]; then
+    load_conf # keep the port and lock state from an earlier run
+  fi
+  ADMIN_IP=$1
+
+  install_packages
+  save_conf
+  automatic_updates
+  data_volume
+  accounts
+  install_files
+  configure_ssh
+  systemctl enable -q --now docker
+  [ "$LOCKED" != yes ] || start_cowrie
+
+  say "Prepared"
+  echo "Keep THIS window open. In a new window on your PC, run:"
+  echo "  ssh -p $ADMIN_PORT $ADMIN_USER@SERVER_IP"
+  [ "$LOCKED" = yes ] || echo "Only if that works, run the lock step from the new window."
+}
+
+lock() {
+  load_conf
+  # SSH_CONNECTION is "client_ip client_port server_ip server_port".
+  local client port
+  read -r client _ _ port <<<"${SSH_CONNECTION:-}" || true
+  [ "${port:-}" = "$ADMIN_PORT" ] && [ "${SUDO_USER:-}" = "$ADMIN_USER" ] ||
+    die "run this as $ADMIN_USER from an SSH session on port $ADMIN_PORT. That proves the new
+login works before the old one is closed. Use exactly:
+  sudo SSH_CONNECTION=\"\$SSH_CONNECTION\" ./setup lock"
+  [ "$client" = "$ADMIN_IP" ] ||
+    die "you are connected from $client, but the firewall would only allow $ADMIN_IP.
+Fix it first: sudo ./setup admin-ip $client"
+
+  say "Closing the old SSH port"
+  LOCKED=yes
+  save_conf
+  configure_ssh
+  systemctl restart honeytrail-firewall.service
+  start_cowrie
+  say "Live. Admin SSH is only on port $ADMIN_PORT, only from $ADMIN_IP"
+}
+
+admin_ip() {
+  load_conf
+  check_ip "${1:-}"
+  ADMIN_IP=$1
+  save_conf
+  systemctl restart honeytrail-firewall.service
+  echo "Admin SSH now accepts connections from $ADMIN_IP only."
+}
+
+status() {
+  load_conf
+  echo "Admin: $ADMIN_USER from $ADMIN_IP on port $ADMIN_PORT, locked: $LOCKED"
+  systemctl is-active honeytrail-firewall.service docker.service honeytrail-maintenance.timer || true
+  docker compose -f "$HOME_DIR/docker-compose.yml" ps
+  df -h "$DATA/var"
+}
+
+[ "$(id -u)" -eq 0 ] || die "run with sudo"
+case "${1:-}" in
+  prepare) shift; prepare "$@" ;;
+  lock) lock ;;
+  admin-ip) shift; admin_ip "$@" ;;
+  status) status ;;
+  *) die "usage: setup prepare|lock|admin-ip|status (see docs/DEPLOY.md)" ;;
+esac

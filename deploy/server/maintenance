@@ -1,0 +1,15 @@
+#!/bin/bash
+# Daily clean-up of the honeypot's own data (honeytrail-maintenance.timer).
+# Captured files are only ever deleted, never opened.
+set -euo pipefail
+VAR=/srv/honeytrail/var
+
+find "$VAR/log" -xdev -type f -name 'cowrie.json.*' -mtime +14 -delete
+find "$VAR/lib/downloads" "$VAR/lib/tty" -xdev -type f ! -name .gitignore -mtime +7 -delete
+
+# If visitors filled the volume anyway, drop captures so logging can continue.
+used=$(df --output=pcent "$VAR" | tail -1 | tr -dc 0-9)
+if [ "$used" -ge 80 ]; then
+  echo "volume ${used}% full, removing all captured files"
+  find "$VAR/lib/downloads" "$VAR/lib/tty" -xdev -type f ! -name .gitignore -delete
+fi
