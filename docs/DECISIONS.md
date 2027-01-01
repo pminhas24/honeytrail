@@ -40,4 +40,7 @@ Short records of choices that were not obvious. Newest facts checked December 20
     is drawn as a paper map.
 20. **Cloudflare Workers static assets, not Pages.** Cloudflare's docs now recommend it for new
     static sites.
-21. **Python 3.12 or newer**, which is what Ubuntu 24.04 ships.
+21. **Rule patterns have upper limits on repeats.** Attackers write the text being matched, and an
+    unlimited pattern took about two seconds on one crafted line. The price: padding an
+    argument with several hundred characters can hide it.
+22. **Python 3.12 or newer**, which is what Ubuntu 24.04 ships.

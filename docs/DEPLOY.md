@@ -193,11 +193,26 @@ It prints a `workers.dev` address. To refresh the numbers, repeat step 9 and `de
 |---|---|
 | Your home address changed | Log in through the web console: `sudo /home/trailadmin/server/setup admin-ip NEW_IP`. Update the provider firewall too. |
 | Weekly | `setup status`. Look at disk use and whether Cowrie is up. |
-| Monthly | Update Cowrie: put the new version and digest in `deploy/server/docker-compose.yml`, copy the folder over, and run `sudo ./setup prepare ...` again. It keeps your port and data. |
+| Monthly | Update Cowrie: put the new version and digest in `deploy/server/docker-compose.yml`, then follow [Updating the server](#updating-the-server). |
 | Provider sends an abuse report | Answer the same day. Stop Cowrie first: `sudo docker compose -f /opt/honeytrail/docker-compose.yml down`. |
 | Something feels wrong | Do not investigate on the server. Delete it and build a new one. |
 
-Updates, log clean-up (14 days), capture clean-up (7 days) and size limits run by themselves. Never
+### Updating the server
+
+**PC:** copy the folder under a new name:
+
+```powershell
+scp -i $HOME\.ssh\honeytrail_admin -P PORT -r deploy/server trailadmin@SERVER_IP:server-new
+```
+
+**SERVER:** replace the old copy and repeat step 4. It keeps your port and data.
+
+```bash
+sudo rm -rf ~/server && mv ~/server-new ~/server && cd ~/server && chmod +x setup
+sudo ./setup prepare MY_IP "ssh-ed25519 AAAA... admin" "ssh-ed25519 AAAA... logpull"
+```
+
+Operating system updates, log clean-up (14 days), capture clean-up (7 days) and size limits run by themselves. Never
 open or run files from `/srv/honeytrail/var/lib`.
 
 ## Taking it down
