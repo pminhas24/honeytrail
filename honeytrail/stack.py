@@ -176,7 +176,8 @@ def reset() -> None:
         # The certificate files belong to root and are read-only, so a container
         # removes them. The mount limits this to stack/generated.
         run("docker", "run", "--rm", "--network", "none", "--user", "0", "--entrypoint", "sh",
-            "-v", f"{GENERATED}:/generated", INDEXER_IMAGE, "-c", "rm -rf /generated/*")  # fmt: skip
+            "-v", f"{GENERATED}:/generated", INDEXER_IMAGE,
+            "-c", "rm -rf /generated/*")  # fmt: skip
         GENERATED.rmdir()
     keep = {k: v for k, v in read_env().items() if k.startswith("HONEYPOT_") and v}
     ENV.unlink(missing_ok=True)

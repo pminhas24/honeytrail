@@ -18,6 +18,7 @@ ignore = ["S311", "S404", "S607", "SIM905"] # sample data RNG; docker, ssh and g
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 markers = [
   "engine: needs Docker; runs cases through the real Wazuh rule engine",
   "browser: needs Chromium through Playwright",

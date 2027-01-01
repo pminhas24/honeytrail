@@ -5,7 +5,7 @@ import pytest
 from honeytrail import exporter, geo, sample
 
 XSS = "<script>alert(1)</script>"
-SECRET = "hunter2-Passw0rd"
+SECRET = "hunter2-Passw0rd"  # gitleaks:allow - made up, must never be published
 URL = "http://evil.example.net/payload.sh"
 IP = "203.0.113.77"
 
