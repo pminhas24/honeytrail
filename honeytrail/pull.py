@@ -11,12 +11,14 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
 MAX_CHUNK = 50_000_000
 MAX_FILE = 500_000_000
 MAX_FILES = 60
+MAX_SECONDS = 300
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 Remote = Callable[[str], bytes]
@@ -43,7 +45,13 @@ def ssh_remote(host: str, port: str, key: str, user: str = "logpull") -> Remote:
         process = subprocess.Popen(  # noqa: S603
             [*base, host, command], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL
         )
-        data = process.stdout.read(MAX_CHUNK + 1) if process.stdout else b""
+        # Also ends a connection that is kept open with a trickle of data.
+        timer = threading.Timer(MAX_SECONDS, process.kill)
+        timer.start()
+        try:
+            data = process.stdout.read(MAX_CHUNK + 1) if process.stdout else b""
+        finally:
+            timer.cancel()
         if len(data) > MAX_CHUNK:
             process.kill()
             process.wait()

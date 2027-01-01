@@ -81,7 +81,7 @@ def cmd_pull(args) -> None:
         try:
             added = pull.pull(remote, stack.PULLED, stack.FEED)
             print(f"{time.strftime('%H:%M:%S')} pulled {sum(added.values())} new bytes {added}")
-        except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+        except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
             if not args.every:
                 raise
             print(f"pull failed, will try again: {error}", file=sys.stderr)
